@@ -256,14 +256,38 @@ Retrieves the list of saved maps (zone names, IDs, and areas) for a Vis Nav.
 ```python
 def get_persistent_map(self, serial_number: str, map_id: str, *, api_version: int) -> PersistentMap
 ```
-Retrieves the full map record for a single persistent map, including the floor-plan PNG.
+Retrieves the record for a single persistent map without requiring a clean ID.
 
 **Parameters:**
 - `serial_number` (str): Device serial number
 - `map_id` (str): Persistent map ID (from `get_persistent_map_metadata`)
 - `api_version` (int): API version to use — `1` for Vis Nav (H8T), `2` for Spot+Clean and newer
 
-**Returns:** `PersistentMap` with presentation image, display orientation, world offset, and zone definitions
+**Returns:** `PersistentMap` with parsed fields and the complete response in `raw`.
+For example, to access a Spot+Scrub/JDM map:
+
+```python
+map_record = client.get_persistent_map(serial_number, map_id, api_version=2)
+dimensions = map_record.raw.get("dimensions")
+orientation = map_record.raw.get("orientation")
+dock = map_record.raw.get("dockLocation")
+zones = map_record.raw.get("zones", [])
+```
+
+For v2 JDM devices, observed geometry includes `dimensions` (including
+`width`, `height`, `resolution`, `offsetX`, and `offsetY`), `orientation`,
+`dockLocation`, and `zones` entries with `visited`, `presentation`, and
+`nameLocation` data. For v1 Vis Nav responses, the existing parsed fields expose
+the presentation image, `offset`, `zonesDefinition` display orientation, and
+basic zone metadata when present. The complete response is available in `raw`
+for both versions; fields vary by device and response, and may be absent.
+The existing `display_orientation` comes from
+`zonesDefinition.persistentMapDisplayOrientation`, not the v2 top-level
+`orientation`.
+
+The client checks that the decoded response is an object but does not validate
+the nested geometry schema. `raw` is mutable, and its nested objects may be
+shared with the input to `PersistentMap.from_dict`.
 
 **Raises:**
 - `DysonAuthError`: Not authenticated or token expired
@@ -716,7 +740,13 @@ Async version of `get_persistent_map_metadata`.
 ```python
 async def get_persistent_map(self, serial_number: str, map_id: str, *, api_version: int) -> PersistentMap
 ```
-Async version of `get_persistent_map`.
+Async version of `get_persistent_map`, with the same `PersistentMap.raw`
+geometry access:
+
+```python
+map_record = await client.get_persistent_map(serial_number, map_id, api_version=2)
+dimensions = map_record.raw.get("dimensions")
+```
 
 #### `get_recommended_cleans(serial_number: str)`
 ```python
@@ -1050,18 +1080,20 @@ class ZoneMeta:
 ```
 
 #### `PersistentMap`
-Full map record including presentation image and zone definitions.
+Parsed map fields and the complete decoded response. Geometry availability
+depends on the API version and device; see `get_persistent_map` above.
 
 ```python
 @dataclass
 class PersistentMap:
     id: str
+    name: str | None
     offset_x: float | None  # World-mm X origin
     offset_y: float | None  # World-mm Y origin
     display_orientation: int  # Degrees rotation for display
     presentation_map_data: str | None  # Base64-encoded floor-plan PNG
-    zones_definition: dict | None
     zones: list[ZoneMeta]
+    raw: dict[str, Any]  # Complete decoded response object
 ```
 
 #### `RecommendedCleanMap`

@@ -3,6 +3,7 @@
 import base64
 import struct
 import zlib
+from typing import Any
 
 import pytest
 
@@ -885,6 +886,29 @@ class TestPersistentMap:
         assert pm.presentation_map_data == "base64pngdata=="
         assert pm.display_orientation == 90
         assert len(pm.zones) == 1
+        assert pm.raw == PERSISTENT_MAP_RAW
+
+    def test_v2_geometry_preserved(self, persistent_map_v2: dict[str, Any]) -> None:
+        pm = PersistentMap.from_dict(persistent_map_v2)
+
+        assert pm.raw == persistent_map_v2
+        assert pm.raw["dimensions"]["resolution"] == 0.05
+        assert pm.raw["orientation"] == 90
+        assert pm.raw["dockLocation"]["angle"] == 180
+        assert pm.raw["zones"][0]["visited"][2] == {"x": 1.0, "y": 2.0}
+        assert pm.raw["zones"][0]["presentation"][0]["type"] == 0
+        assert pm.raw["futureGeometry"]["points"][0] == {"x": 3.0, "y": 4.0}
+        assert pm.zones[0].name == "Example room"
+        assert pm.display_orientation == 0
+
+    def test_original_constructor_has_independent_raw_defaults(self) -> None:
+        first = PersistentMap("id", None, None, None, None, 0, [])
+        second = PersistentMap("id", None, None, None, None, 0, [])
+
+        first.raw["extra"] = "value"
+        assert second.raw == {}
+        assert first == second
+        assert "extra" not in repr(first)
 
     def test_from_dict_minimal(self) -> None:
         pm = PersistentMap.from_dict({})
@@ -894,6 +918,7 @@ class TestPersistentMap:
         assert pm.presentation_map_data is None
         assert pm.display_orientation == 0
         assert pm.zones == []
+        assert pm.raw == {}
 
     def test_from_dict_no_offset_values(self) -> None:
         pm = PersistentMap.from_dict({"offset": {}})

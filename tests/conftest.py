@@ -1,10 +1,20 @@
 """Pytest configuration and shared fixtures."""
 
+import json
+from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 from libdyson_rest import DysonClient
+
+
+@pytest.fixture
+def persistent_map_v2() -> dict[str, Any]:
+    """Load a synthetic JDM persistent-map response."""
+    path = Path(__file__).parent / "fixtures" / "persistent_map_v2.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @pytest.fixture
