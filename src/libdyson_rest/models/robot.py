@@ -739,11 +739,11 @@ def find_current_map(maps: list[PersistentMapMeta]) -> PersistentMapMeta:
 
 @dataclass
 class PersistentMap:
-    """Full persistent map from GET /v1/app/{serial}/persistent-maps/{id}.
+    """Full persistent map from GET /v{version}/app/{serial}/persistent-maps/{id}.
 
-    Includes the presentation-map PNG (base64-encoded), the zones definition
-    with display orientation, and the world-coordinate offset used to align
-    the dust-map crop correctly onto the floor plan.
+    Parsed fields include the v1 presentation-map PNG, display orientation,
+    and world-coordinate offset. The raw response preserves additional fields,
+    including v2 map geometry when present.
     """
 
     id: str
@@ -757,6 +757,8 @@ class PersistentMap:
     display_orientation: int
     """Clockwise rotation in degrees to match the MyDyson app view."""
     zones: list[ZoneMeta]
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    """Complete decoded response object, without nested schema validation."""
 
     @classmethod
     def from_dict(cls, data: PersistentMapDict) -> PersistentMap:
@@ -800,6 +802,7 @@ class PersistentMap:
             presentation_map_data=pres_data,
             display_orientation=orientation,
             zones=zones,
+            raw=raw,
         )
 
 

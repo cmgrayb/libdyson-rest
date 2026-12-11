@@ -245,7 +245,7 @@ DysonClient(
 ##### Vis Nav Robot Vacuum
 - `get_clean_maps(serial_number, include_dust_map=True) -> list[CleanRecord]`: Cleaning history with optional dust-density maps
 - `get_persistent_map_metadata(serial_number) -> list[PersistentMapMeta]`: Zone names, IDs and areas for each stored map
-- `get_persistent_map(serial_number, map_id) -> PersistentMap`: Full map record including floor-plan PNG
+- `get_persistent_map(serial_number, map_id, api_version=...) -> PersistentMap`: Saved map, including the full response in `raw`
 - `get_recommended_cleans(serial_number) -> list[RecommendedCleanMap]`: Dyson's zone-clean recommendations ranked by dust load
 - `set_zone_behaviour(serial_number, map_id, zone_id, strategy) -> None`: Set per-zone cleaning strategy
 
@@ -290,7 +290,7 @@ AsyncDysonClient(
 ##### Vis Nav Robot Vacuum
 - `await get_clean_maps(serial_number, include_dust_map=True) -> list[CleanRecord]`: Cleaning history with optional dust-density maps
 - `await get_persistent_map_metadata(serial_number) -> list[PersistentMapMeta]`: Zone names, IDs and areas for each stored map
-- `await get_persistent_map(serial_number, map_id) -> PersistentMap`: Full map record including floor-plan PNG
+- `await get_persistent_map(serial_number, map_id, api_version=...) -> PersistentMap`: Saved map, including the full response in `raw`
 - `await get_recommended_cleans(serial_number) -> list[RecommendedCleanMap]`: Dyson's zone-clean recommendations ranked by dust load
 - `await set_zone_behaviour(serial_number, map_id, zone_id, strategy) -> None`: Set per-zone cleaning strategy
 

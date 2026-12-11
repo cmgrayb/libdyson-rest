@@ -1,0 +1,24 @@
+{
+  "id": "map-example",
+  "orientation": 90,
+  "dimensions": {
+    "width": 120,
+    "height": 80,
+    "resolution": 0.05,
+    "offsetX": -3.0,
+    "offsetY": -2.0
+  },
+  "dockLocation": {"x": 0.5, "y": -0.5, "angle": 180},
+  "zones": [
+    {
+      "id": "zone-example",
+      "name": "Example room",
+      "nameLocation": {"x": 1.0, "y": 1.0},
+      "visited": [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 0.0}, {"x": 1.0, "y": 2.0}],
+      "presentation": [
+        {"start": {"x": 0.0, "y": 0.0}, "end": {"x": 2.0, "y": 0.0}, "type": 0}
+      ]
+    }
+  ],
+  "futureGeometry": {"points": [{"x": 3.0, "y": 4.0}]}
+}

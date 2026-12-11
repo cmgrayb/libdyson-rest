@@ -1211,7 +1211,7 @@ class DysonClient:
     def get_persistent_map(
         self, serial_number: str, map_id: str, *, api_version: int
     ) -> PersistentMap:
-        """Get the full persistent map record including the floor-plan PNG.
+        """Get a persistent map record by map ID, without requiring a clean ID.
 
         Args:
             serial_number: Device serial number.
@@ -1220,7 +1220,8 @@ class DysonClient:
                 2 for Spot+Clean / VS6/RB05 devices).
 
         Returns:
-            PersistentMap with presentation image, orientation, offset, and zones.
+            PersistentMap with parsed fields and the complete response in ``raw``.
+            Available geometry varies by API version and device.
 
         Raises:
             DysonAuthError: If not authenticated.
