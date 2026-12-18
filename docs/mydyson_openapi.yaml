@@ -3501,6 +3501,17 @@ paths:
                           type: array
                           items:
                             type: string
+                    zoneStatus:
+                      type: array
+                      description: Each zone's outcome for this clean
+                      items:
+                        type: object
+                        properties:
+                          zoneId:
+                            type: string
+                          cleanStatus:
+                            type: string
+                            example: CANT_CLEAN
                     persistentMap:
                       type: object
                       nullable: true
@@ -4973,6 +4984,12 @@ paths:
       required: true
       schema:
         type: string
+    - name: market
+      in: query
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Z]{2}$'
     get:
       summary: GET product fault codes
       description: Returns known fault codes and their descriptions for a device.
@@ -4982,7 +4999,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                oneOf:
+                - type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                - type: object
+                  additionalProperties: true
 
   /v1/support/product-guide/{serial}:
     parameters:

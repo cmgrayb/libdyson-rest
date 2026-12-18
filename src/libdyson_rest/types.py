@@ -103,7 +103,13 @@ class CleanTimelineEventDict(TypedDict):
 
     time: NotRequired[str]
     eventName: NotRequired[str]
-    faultLocation: NotRequired[str | None]
+    zone: NotRequired[Any]
+    targetZone: NotRequired[Any]
+    persistentMapId: NotRequired[Any]
+    reason: NotRequired[Any]
+    faultCode: NotRequired[Any]
+    faultType: NotRequired[Any]
+    faultLocation: NotRequired[dict[str, Any] | str | None]
 
 
 class DustDataEntryDict(TypedDict):
@@ -181,6 +187,13 @@ class CleanFaultDict(TypedDict):
     y: NotRequired[float]
 
 
+class CleanZoneStatusDict(TypedDict):
+    """One zone's outcome in a v1 clean record."""
+
+    zoneId: NotRequired[str]
+    cleanStatus: NotRequired[str]
+
+
 class CleanRecordDict(TypedDict):
     """One entry from GET /v2/{serial}/clean-maps.
 
@@ -200,6 +213,7 @@ class CleanRecordDict(TypedDict):
     cleaningProgramme: NotRequired[CleaningProgrammeDict | None]
     persistentMap: NotRequired[PersistentMapRefDict | None]
     dustMap: NotRequired[DustMapDict | None]
+    zoneStatus: NotRequired[list[CleanZoneStatusDict]]
     # --- v2 only ---
     isSpotClean: NotRequired[bool]
     orientation: NotRequired[int]
