@@ -32,6 +32,7 @@ from ..types import (
     CleanRecordDict,
     CleanZoneDict,
     CleanZoneSettingsDict,
+    CleanZoneStatusDict,
     PersistentMapDict,
     PersistentMapMetaDict,
     RecommendedCleanMapDict,
@@ -386,6 +387,28 @@ class CleanFault:
 
 
 @dataclass
+class CleanZoneStatus:
+    """One zone's outcome in a v1 clean record; ``clean_status`` is the raw value."""
+
+    zone_id: str
+    clean_status: str | None
+
+    @classmethod
+    def from_dict(cls, data: CleanZoneStatusDict) -> CleanZoneStatus:
+        """Create a CleanZoneStatus from a raw dict."""
+        raw: dict[str, Any] = dict(data)
+        return cls(
+            zone_id=str(raw.get("zoneId", "")),
+            clean_status=raw.get("cleanStatus"),
+        )
+
+    @property
+    def is_requested(self) -> bool:
+        """Return True if the run was asked to clean this zone."""
+        return self.clean_status not in (None, "CLEAN_NOT_REQUESTED")
+
+
+@dataclass
 class CleaningProgramme:
     """Zone-clean programme embedded in a clean record."""
 
@@ -439,6 +462,8 @@ class CleanRecord:
     clean_map_position: CleanMapPosition | None
     """World-coordinate origin of the dust-map crop within the floor plan."""
     dust_map: DustMapData | None
+    zone_status: list[CleanZoneStatus] = field(default_factory=list)
+    """Each zone's outcome for this run, in API order (v1 only)."""
 
     # --- v2 fields (None / empty for v1 responses) ---
     start_time_epoch: int | None = None
@@ -536,6 +561,12 @@ class CleanRecord:
 
         seq = raw.get("sequenceNumber")
 
+        zone_status = [
+            CleanZoneStatus.from_dict(cast(CleanZoneStatusDict, z))
+            for z in (raw.get("zoneStatus") or [])
+            if isinstance(z, dict)
+        ]
+
         # --- v2 fields ---
         zones = [
             CleanZone.from_dict(cast(CleanZoneDict, z))
@@ -567,6 +598,7 @@ class CleanRecord:
             cleaning_programme=programme,
             clean_map_position=position,
             dust_map=dust_map,
+            zone_status=zone_status,
             start_time_epoch=(
                 int(start_time_raw) if start_time_raw is not None else None
             ),
@@ -615,26 +647,22 @@ class CleanRecord:
 
     @property
     def is_zone_clean(self) -> bool:
-        """Return True if this was a zone-targeted clean.
-
-        Checks the v1 ``cleaning_programme`` and the v2 ``zones`` list.
-        """
+        """Return True if the programme, zone status or v2 zones target zones."""
         # v1: cleaning programme with one or more zones
         if (
             self.cleaning_programme is not None
             and self.cleaning_programme.is_zone_clean
         ):
             return True
+        # v1: zone cleans without a programme still list the requested zones
+        if any(z.is_requested for z in self.zone_status):
+            return True
         # v2: zones list is populated and the run is not a spot clean
         return bool(self.zones and self.is_spot_clean is False)
 
     @property
     def clean_type(self) -> str:
-        """Clean type string matching the Dyson API vocabulary.
-
-        Returns ``"zoneConfigured"`` when a cleaning programme with one or
-        more zones exists, ``"global"`` for a standard whole-home run.
-        """
+        """Return ``zoneConfigured`` if ``is_zone_clean``, else ``global``."""
         if self.is_zone_clean:
             return "zoneConfigured"
         return "global"

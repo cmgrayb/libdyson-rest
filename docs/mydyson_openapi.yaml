@@ -3501,6 +3501,17 @@ paths:
                           type: array
                           items:
                             type: string
+                    zoneStatus:
+                      type: array
+                      description: Each zone's outcome for this clean
+                      items:
+                        type: object
+                        properties:
+                          zoneId:
+                            type: string
+                          cleanStatus:
+                            type: string
+                            example: CANT_CLEAN
                     persistentMap:
                       type: object
                       nullable: true
