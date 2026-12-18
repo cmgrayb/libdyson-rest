@@ -1211,7 +1211,7 @@ class DysonClient:
     def get_persistent_map(
         self, serial_number: str, map_id: str, *, api_version: int
     ) -> PersistentMap:
-        """Get the full persistent map record including the floor-plan PNG.
+        """Get a persistent map record by map ID, without requiring a clean ID.
 
         Args:
             serial_number: Device serial number.
@@ -1220,7 +1220,8 @@ class DysonClient:
                 2 for Spot+Clean / VS6/RB05 devices).
 
         Returns:
-            PersistentMap with presentation image, orientation, offset, and zones.
+            PersistentMap with parsed fields and the complete response in ``raw``.
+            Available geometry varies by API version and device.
 
         Raises:
             DysonAuthError: If not authenticated.
@@ -2490,14 +2491,18 @@ class DysonClient:
     # Product support endpoints
     # ------------------------------------------------------------------
 
-    def get_product_faults(self, serial_number: str) -> dict[str, Any]:
+    def get_product_faults(
+        self, serial_number: str, *, market: str | None = None
+    ) -> dict[str, Any]:
         """Get known product faults and remedies for a device.
 
         Args:
             serial_number: Device serial number.
+            market: Two-letter market code. Defaults to the client's country.
 
         Returns:
-            Raw dict with product fault information.
+            Dict with product fault information. List responses are returned
+            under the ``faults`` key; dict responses are returned unchanged.
 
         Raises:
             DysonAuthError: If not authenticated.
@@ -2511,9 +2516,10 @@ class DysonClient:
             get_api_hostname(self.country),
             f"/v1/support/product-faults/{serial_number}",
         )
+        params = {"market": self.country if market is None else market}
 
         try:
-            response = self.session.get(url, timeout=self.timeout)
+            response = self.session.get(url, params=params, timeout=self.timeout)
             response.raise_for_status()
         except httpx.HTTPError as e:
             if (
@@ -2526,8 +2532,12 @@ class DysonClient:
 
         try:
             data = response.json()
+            if isinstance(data, list):
+                return {"faults": data}
             if not isinstance(data, dict):
-                raise DysonAPIError("Expected object in product faults response")
+                raise DysonAPIError(
+                    "Expected object or list in product faults response"
+                )
             return data
         except (json.JSONDecodeError, KeyError, ValueError) as e:
             raise DysonAPIError(f"Invalid product faults response: {e}") from e

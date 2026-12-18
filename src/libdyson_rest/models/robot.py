@@ -32,6 +32,7 @@ from ..types import (
     CleanRecordDict,
     CleanZoneDict,
     CleanZoneSettingsDict,
+    CleanZoneStatusDict,
     PersistentMapDict,
     PersistentMapMetaDict,
     RecommendedCleanMapDict,
@@ -174,19 +175,38 @@ class CleaningStrategy(str, Enum):
 
 @dataclass
 class CleanTimelineEvent:
-    """One event in a cleaning run's timeline."""
+    """One event in a cleaning run's timeline.
+
+    Additional event values are preserved as returned by the API because
+    their payload types vary between devices.
+    """
 
     time: str | None
     event_name: str | None
-    fault_location: str | None
+    fault_location: CleanMapPosition | str | None
+    zone: Any = None
+    target_zone: Any = None
+    persistent_map_id: Any = None
+    reason: Any = None
+    fault_code: Any = None
+    fault_type: Any = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CleanTimelineEvent:
         """Create a CleanTimelineEvent from a raw dict."""
+        fault_location = data.get("faultLocation")
+        if isinstance(fault_location, dict):
+            fault_location = CleanMapPosition.from_dict(fault_location)
         return cls(
             time=data.get("time"),
             event_name=data.get("eventName"),
-            fault_location=data.get("faultLocation"),
+            fault_location=fault_location,
+            zone=data.get("zone"),
+            target_zone=data.get("targetZone"),
+            persistent_map_id=data.get("persistentMapId"),
+            reason=data.get("reason"),
+            fault_code=data.get("faultCode"),
+            fault_type=data.get("faultType"),
         )
 
 
@@ -367,6 +387,28 @@ class CleanFault:
 
 
 @dataclass
+class CleanZoneStatus:
+    """One zone's outcome in a v1 clean record; ``clean_status`` is the raw value."""
+
+    zone_id: str
+    clean_status: str | None
+
+    @classmethod
+    def from_dict(cls, data: CleanZoneStatusDict) -> CleanZoneStatus:
+        """Create a CleanZoneStatus from a raw dict."""
+        raw: dict[str, Any] = dict(data)
+        return cls(
+            zone_id=str(raw.get("zoneId", "")),
+            clean_status=raw.get("cleanStatus"),
+        )
+
+    @property
+    def is_requested(self) -> bool:
+        """Return True if the run was asked to clean this zone."""
+        return self.clean_status not in (None, "CLEAN_NOT_REQUESTED")
+
+
+@dataclass
 class CleaningProgramme:
     """Zone-clean programme embedded in a clean record."""
 
@@ -420,6 +462,8 @@ class CleanRecord:
     clean_map_position: CleanMapPosition | None
     """World-coordinate origin of the dust-map crop within the floor plan."""
     dust_map: DustMapData | None
+    zone_status: list[CleanZoneStatus] = field(default_factory=list)
+    """Each zone's outcome for this run, in API order (v1 only)."""
 
     # --- v2 fields (None / empty for v1 responses) ---
     start_time_epoch: int | None = None
@@ -517,6 +561,12 @@ class CleanRecord:
 
         seq = raw.get("sequenceNumber")
 
+        zone_status = [
+            CleanZoneStatus.from_dict(cast(CleanZoneStatusDict, z))
+            for z in (raw.get("zoneStatus") or [])
+            if isinstance(z, dict)
+        ]
+
         # --- v2 fields ---
         zones = [
             CleanZone.from_dict(cast(CleanZoneDict, z))
@@ -548,6 +598,7 @@ class CleanRecord:
             cleaning_programme=programme,
             clean_map_position=position,
             dust_map=dust_map,
+            zone_status=zone_status,
             start_time_epoch=(
                 int(start_time_raw) if start_time_raw is not None else None
             ),
@@ -596,26 +647,22 @@ class CleanRecord:
 
     @property
     def is_zone_clean(self) -> bool:
-        """Return True if this was a zone-targeted clean.
-
-        Checks the v1 ``cleaning_programme`` and the v2 ``zones`` list.
-        """
+        """Return True if the programme, zone status or v2 zones target zones."""
         # v1: cleaning programme with one or more zones
         if (
             self.cleaning_programme is not None
             and self.cleaning_programme.is_zone_clean
         ):
             return True
+        # v1: zone cleans without a programme still list the requested zones
+        if any(z.is_requested for z in self.zone_status):
+            return True
         # v2: zones list is populated and the run is not a spot clean
         return bool(self.zones and self.is_spot_clean is False)
 
     @property
     def clean_type(self) -> str:
-        """Clean type string matching the Dyson API vocabulary.
-
-        Returns ``"zoneConfigured"`` when a cleaning programme with one or
-        more zones exists, ``"global"`` for a standard whole-home run.
-        """
+        """Return ``zoneConfigured`` if ``is_zone_clean``, else ``global``."""
         if self.is_zone_clean:
             return "zoneConfigured"
         return "global"
@@ -739,11 +786,11 @@ def find_current_map(maps: list[PersistentMapMeta]) -> PersistentMapMeta:
 
 @dataclass
 class PersistentMap:
-    """Full persistent map from GET /v1/app/{serial}/persistent-maps/{id}.
+    """Full persistent map from GET /v{version}/app/{serial}/persistent-maps/{id}.
 
-    Includes the presentation-map PNG (base64-encoded), the zones definition
-    with display orientation, and the world-coordinate offset used to align
-    the dust-map crop correctly onto the floor plan.
+    Parsed fields include the v1 presentation-map PNG, display orientation,
+    and world-coordinate offset. The raw response preserves additional fields,
+    including v2 map geometry when present.
     """
 
     id: str
@@ -757,6 +804,8 @@ class PersistentMap:
     display_orientation: int
     """Clockwise rotation in degrees to match the MyDyson app view."""
     zones: list[ZoneMeta]
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    """Complete decoded response object, without nested schema validation."""
 
     @classmethod
     def from_dict(cls, data: PersistentMapDict) -> PersistentMap:
@@ -800,6 +849,7 @@ class PersistentMap:
             presentation_map_data=pres_data,
             display_orientation=orientation,
             zones=zones,
+            raw=raw,
         )
 
 

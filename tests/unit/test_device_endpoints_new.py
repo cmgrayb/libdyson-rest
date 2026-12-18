@@ -25,6 +25,10 @@ ENERGY_INSIGHTS_RESPONSE = {"year": 2024, "month": 6, "totalKwh": 4.5}
 PRODUCT_FAULTS_RESPONSE = {
     "faults": [{"code": "F001", "description": "Filter clogged"}]
 }
+PRODUCT_FAULTS_LIST_RESPONSE = [
+    {"code": "F001", "description": "Filter clogged"},
+    {"code": "F002", "description": "Check the airflow"},
+]
 PRODUCT_GUIDE_RESPONSE = {"sections": [{"title": "Getting started", "content": "..."}]}
 VOICE_COMMANDS_RESPONSE = {
     "commands": [{"phrase": "Start cleaning", "action": "clean"}]
@@ -498,6 +502,47 @@ class TestSyncGetProductFaults:
 
         url = mock_get.call_args.args[0]
         assert f"/v1/support/product-faults/{SERIAL}" in url
+        assert mock_get.call_args.kwargs["params"] == {"market": "US"}
+
+    @patch("httpx.Client.get")
+    def test_list_response_is_normalized_and_market_can_be_overridden(
+        self, mock_get: Mock
+    ) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = PRODUCT_FAULTS_LIST_RESPONSE
+        mock_get.return_value = mock_response
+
+        client = DysonClient(auth_token="tok", country="AU")
+        result = client.get_product_faults(SERIAL, market="NZ")
+
+        assert result == {"faults": PRODUCT_FAULTS_LIST_RESPONSE}
+        assert mock_get.call_args.kwargs["params"] == {"market": "NZ"}
+
+    @patch("httpx.Client.get")
+    def test_list_response_defaults_market_to_country(self, mock_get: Mock) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = PRODUCT_FAULTS_LIST_RESPONSE
+        mock_get.return_value = mock_response
+
+        client = DysonClient(auth_token="tok", country="AU")
+        client.get_product_faults(SERIAL)
+
+        assert mock_get.call_args.kwargs["params"] == {"market": "AU"}
+
+    @patch("httpx.Client.get")
+    def test_raises_api_error_for_unexpected_response_shape(
+        self, mock_get: Mock
+    ) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = "unexpected"
+        mock_get.return_value = mock_response
+
+        client = DysonClient(auth_token="tok")
+        with pytest.raises(DysonAPIError, match="Expected object or list"):
+            client.get_product_faults(SERIAL)
 
     def test_raises_auth_error_when_not_authenticated(self) -> None:
         client = DysonClient()
@@ -1224,6 +1269,55 @@ class TestAsyncGetProductFaults:
 
         url = mock_get.call_args.args[0]
         assert f"/v1/support/product-faults/{SERIAL}" in url
+        assert mock_get.call_args.kwargs["params"] == {"market": "US"}
+        await client.close()
+
+    @patch("libdyson_rest.async_client.httpx.AsyncClient.get")
+    @pytest.mark.asyncio
+    async def test_list_response_is_normalized_and_market_can_be_overridden(
+        self, mock_get: AsyncMock
+    ) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = PRODUCT_FAULTS_LIST_RESPONSE
+        mock_get.return_value = mock_response
+
+        client = AsyncDysonClient(auth_token="tok", country="AU")
+        result = await client.get_product_faults(SERIAL, market="NZ")
+
+        assert result == {"faults": PRODUCT_FAULTS_LIST_RESPONSE}
+        assert mock_get.call_args.kwargs["params"] == {"market": "NZ"}
+        await client.close()
+
+    @patch("libdyson_rest.async_client.httpx.AsyncClient.get")
+    @pytest.mark.asyncio
+    async def test_list_response_defaults_market_to_country(
+        self, mock_get: AsyncMock
+    ) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = PRODUCT_FAULTS_LIST_RESPONSE
+        mock_get.return_value = mock_response
+
+        client = AsyncDysonClient(auth_token="tok", country="AU")
+        await client.get_product_faults(SERIAL)
+
+        assert mock_get.call_args.kwargs["params"] == {"market": "AU"}
+        await client.close()
+
+    @patch("libdyson_rest.async_client.httpx.AsyncClient.get")
+    @pytest.mark.asyncio
+    async def test_raises_api_error_for_unexpected_response_shape(
+        self, mock_get: AsyncMock
+    ) -> None:
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = "unexpected"
+        mock_get.return_value = mock_response
+
+        client = AsyncDysonClient(auth_token="tok")
+        with pytest.raises(DysonAPIError, match="Expected object or list"):
+            await client.get_product_faults(SERIAL)
         await client.close()
 
     @pytest.mark.asyncio
