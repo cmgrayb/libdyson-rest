@@ -3,6 +3,7 @@
 import base64
 import struct
 import zlib
+from typing import Any
 
 import pytest
 
@@ -17,6 +18,7 @@ from libdyson_rest.models import (
     CleanTimelineEvent,
     CleanZone,
     CleanZoneSettings,
+    CleanZoneStatus,
     DustMapData,
     PersistentMap,
     PersistentMapMeta,
@@ -147,18 +149,38 @@ class TestCleanTimelineEvent:
             {
                 "time": "2024-01-01T10:00:00Z",
                 "eventName": "START",
-                "faultLocation": None,
+                "zone": "zone-1",
+                "targetZone": "zone-2",
+                "persistentMapId": "map-1",
+                "reason": "FAULT_USER_RECOVERABLE",
+                "faultCode": "23.3.-1",
+                "faultType": "LIFT",
+                "faultLocation": {"x": 1.25, "y": -0.5},
             }  # noqa: E501
         )
         assert event.time == "2024-01-01T10:00:00Z"
         assert event.event_name == "START"
-        assert event.fault_location is None
+        assert event.zone == "zone-1"
+        assert event.target_zone == "zone-2"
+        assert event.persistent_map_id == "map-1"
+        assert event.reason == "FAULT_USER_RECOVERABLE"
+        assert event.fault_code == "23.3.-1"
+        assert event.fault_type == "LIFT"
+        assert isinstance(event.fault_location, CleanMapPosition)
+        assert event.fault_location.x == pytest.approx(1.25)
+        assert event.fault_location.y == pytest.approx(-0.5)
 
     def test_from_dict_partial(self) -> None:
         event = CleanTimelineEvent.from_dict({})
         assert event.time is None
         assert event.event_name is None
         assert event.fault_location is None
+        assert event.zone is None
+        assert event.target_zone is None
+        assert event.persistent_map_id is None
+        assert event.reason is None
+        assert event.fault_code is None
+        assert event.fault_type is None
 
     def test_from_dict_with_fault(self) -> None:
         event = CleanTimelineEvent.from_dict({"faultLocation": "left_brush"})
@@ -396,6 +418,36 @@ CLEAN_RECORD_FULL: dict = {
 }
 
 
+class TestCleanZoneStatus:
+    def test_from_dict_full(self) -> None:
+        status = CleanZoneStatus.from_dict({"cleanStatus": "CANT_CLEAN", "zoneId": "6"})
+        assert status.zone_id == "6"
+        assert status.clean_status == "CANT_CLEAN"
+
+    def test_from_dict_defaults(self) -> None:
+        status = CleanZoneStatus.from_dict({})
+        assert status.zone_id == ""
+        assert status.clean_status is None
+
+    @pytest.mark.parametrize(
+        ("clean_status", "requested"),
+        [
+            ("CLEAN_COMPLETE", True),
+            ("CANT_CLEAN", True),
+            ("CLEAN_IN_PROGRESS", True),
+            ("CLEAN_NOT_REQUESTED", False),
+            (None, False),
+        ],
+    )
+    def test_is_requested(self, clean_status: str | None, requested: bool) -> None:
+        status = CleanZoneStatus(zone_id="6", clean_status=clean_status)
+        assert status.is_requested is requested
+
+    def test_zone_id_coerced_to_str(self) -> None:
+        status = CleanZoneStatus.from_dict({"zoneId": 6})  # type: ignore[typeddict-item]
+        assert status.zone_id == "6"
+
+
 class TestCleanRecord:
     def test_from_dict_full(self) -> None:
         record = CleanRecord.from_dict(CLEAN_RECORD_FULL)
@@ -411,6 +463,28 @@ class TestCleanRecord:
         assert record.dust_map is not None
         assert record.dust_map.width == 50
 
+    def test_zone_status_parsed_in_api_order(self) -> None:
+        data = dict(CLEAN_RECORD_FULL)
+        data["zoneStatus"] = [
+            {"cleanStatus": "CLEAN_NOT_REQUESTED", "zoneId": "1"},
+            {"cleanStatus": "CLEAN_COMPLETE", "zoneId": "4"},
+            {"cleanStatus": "CANT_CLEAN", "zoneId": "6"},
+        ]
+        record = CleanRecord.from_dict(data)
+        assert record.zone_status == [
+            CleanZoneStatus(zone_id="1", clean_status="CLEAN_NOT_REQUESTED"),
+            CleanZoneStatus(zone_id="4", clean_status="CLEAN_COMPLETE"),
+            CleanZoneStatus(zone_id="6", clean_status="CANT_CLEAN"),
+        ]
+
+    def test_zone_status_skips_non_dict_entries(self) -> None:
+        data = dict(CLEAN_RECORD_FULL)
+        data["zoneStatus"] = ["6", {"cleanStatus": "CANT_CLEAN", "zoneId": "6"}]
+        record = CleanRecord.from_dict(data)
+        assert record.zone_status == [
+            CleanZoneStatus(zone_id="6", clean_status="CANT_CLEAN")
+        ]
+
     def test_from_dict_minimal(self) -> None:
         record = CleanRecord.from_dict({})
         assert record.clean_id is None
@@ -421,6 +495,7 @@ class TestCleanRecord:
         assert record.persistent_map_id is None
         assert record.clean_map_position is None
         assert record.dust_map is None
+        assert record.zone_status == []
 
     def test_start_time_end_time(self) -> None:
         record = CleanRecord.from_dict(CLEAN_RECORD_FULL)
@@ -444,6 +519,35 @@ class TestCleanRecord:
             "unorderedZones": [],
         }
         record = CleanRecord.from_dict(data)
+        assert record.is_zone_clean is False
+
+    def test_zone_clean_without_programme_is_read_from_zone_status(self) -> None:
+        """Vis Nav zone cleans can arrive with zoneStatus and no programme."""
+        record = CleanRecord.from_dict(
+            {
+                "cleanId": "c1",
+                "zoneStatus": [
+                    {"cleanStatus": "CLEAN_NOT_REQUESTED", "zoneId": "1"},
+                    {"cleanStatus": "CLEAN_COMPLETE", "zoneId": "4"},
+                    {"cleanStatus": "CANT_CLEAN", "zoneId": "6"},
+                ],
+            }
+        )
+        assert record.is_zone_clean is True
+        assert record.clean_type == "zoneConfigured"
+
+    def test_whole_home_run_sends_empty_zone_status(self) -> None:
+        record = CleanRecord.from_dict({"cleanId": "c1", "zoneStatus": []})
+        assert record.is_zone_clean is False
+        assert record.clean_type == "global"
+
+    def test_zone_status_with_nothing_requested_is_not_a_zone_clean(self) -> None:
+        record = CleanRecord.from_dict(
+            {
+                "cleanId": "c1",
+                "zoneStatus": [{"cleanStatus": "CLEAN_NOT_REQUESTED", "zoneId": "1"}],
+            }
+        )
         assert record.is_zone_clean is False
 
     def test_is_zone_clean_no_programme(self) -> None:
@@ -649,6 +753,7 @@ class TestCleanRecordV2:
         assert record.cleaning_programme is None
         assert record.clean_map_position is None
         assert record.dust_map is None
+        assert record.zone_status == []
 
     def test_v2_start_time_end_time_properties_return_none(self) -> None:
         """The v1 timeline-based properties return None for v2-only records."""
@@ -885,6 +990,29 @@ class TestPersistentMap:
         assert pm.presentation_map_data == "base64pngdata=="
         assert pm.display_orientation == 90
         assert len(pm.zones) == 1
+        assert pm.raw == PERSISTENT_MAP_RAW
+
+    def test_v2_geometry_preserved(self, persistent_map_v2: dict[str, Any]) -> None:
+        pm = PersistentMap.from_dict(persistent_map_v2)
+
+        assert pm.raw == persistent_map_v2
+        assert pm.raw["dimensions"]["resolution"] == 0.05
+        assert pm.raw["orientation"] == 90
+        assert pm.raw["dockLocation"]["angle"] == 180
+        assert pm.raw["zones"][0]["visited"][2] == {"x": 1.0, "y": 2.0}
+        assert pm.raw["zones"][0]["presentation"][0]["type"] == 0
+        assert pm.raw["futureGeometry"]["points"][0] == {"x": 3.0, "y": 4.0}
+        assert pm.zones[0].name == "Example room"
+        assert pm.display_orientation == 0
+
+    def test_original_constructor_has_independent_raw_defaults(self) -> None:
+        first = PersistentMap("id", None, None, None, None, 0, [])
+        second = PersistentMap("id", None, None, None, None, 0, [])
+
+        first.raw["extra"] = "value"
+        assert second.raw == {}
+        assert first == second
+        assert "extra" not in repr(first)
 
     def test_from_dict_minimal(self) -> None:
         pm = PersistentMap.from_dict({})
@@ -894,6 +1022,7 @@ class TestPersistentMap:
         assert pm.presentation_map_data is None
         assert pm.display_orientation == 0
         assert pm.zones == []
+        assert pm.raw == {}
 
     def test_from_dict_no_offset_values(self) -> None:
         pm = PersistentMap.from_dict({"offset": {}})

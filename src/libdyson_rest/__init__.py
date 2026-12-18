@@ -48,7 +48,7 @@ Basic Usage (Asynchronous):
                 print(f"Device: {device.name} ({device.serial_number})")
 """
 
-__version__ = "0.17.2"
+__version__ = "0.18.0b2"
 __author__ = "Christopher Gray"
 __email__ = "79777799+cmgrayb@users.noreply.github.com"
 
@@ -78,6 +78,7 @@ from .models import (
     CleanTimelineEvent,
     CleanZone,
     CleanZoneSettings,
+    CleanZoneStatus,
     ConnectionCategory,
     DailyAirQualityData,
     Device,
@@ -133,6 +134,7 @@ __all__ = [
     "CleanTimelineEvent",
     "CleanZone",
     "CleanZoneSettings",
+    "CleanZoneStatus",
     "DustMapData",
     "PersistentMap",
     "PersistentMapMeta",
