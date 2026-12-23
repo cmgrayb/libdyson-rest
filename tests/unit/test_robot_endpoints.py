@@ -1,5 +1,6 @@
 """Unit tests for Vis Nav robot vacuum client endpoints (sync and async)."""
 
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
@@ -334,6 +335,24 @@ class TestSyncGetPersistentMapMetadata:
 
 class TestSyncGetPersistentMap:
     @patch("httpx.Client.get")
+    def test_v2_geometry_response(
+        self, mock_get: Mock, persistent_map_v2: dict[str, Any]
+    ) -> None:
+        mock_response = Mock()
+        mock_response.json.return_value = persistent_map_v2
+        mock_get.return_value = mock_response
+
+        client = DysonClient(auth_token="tok")
+        pm = client.get_persistent_map(SERIAL, "map-example", api_version=2)
+
+        assert pm.raw == persistent_map_v2
+        assert pm.raw["zones"][0]["presentation"][0]["end"]["x"] == 2.0
+        assert (
+            f"/v2/app/{SERIAL}/persistent-maps/map-example"
+            in mock_get.call_args.args[0]
+        )
+
+    @patch("httpx.Client.get")
     def test_success_returns_persistent_map(self, mock_get: Mock) -> None:
         mock_response = Mock()
         mock_response.raise_for_status.return_value = None
@@ -386,10 +405,13 @@ class TestSyncGetPersistentMap:
         mock_get.return_value = mock_response
 
         client = DysonClient(auth_token="tok")
-        client.get_persistent_map(SERIAL, MAP_ID, api_version=1)
+        pm = client.get_persistent_map(SERIAL, MAP_ID, api_version=1)
 
         url = mock_get.call_args.args[0]
         assert f"/v1/app/{SERIAL}/persistent-maps/{MAP_ID}" in url
+        assert pm.raw == PERSISTENT_MAP_ITEM
+        assert pm.display_orientation == 90
+        assert pm.presentation_map_data == "base64=="
 
     @patch("httpx.Client.get")
     def test_raises_connection_error_on_network_failure(self, mock_get: Mock) -> None:
@@ -729,6 +751,27 @@ class TestAsyncGetPersistentMapMetadata:
 class TestAsyncGetPersistentMap:
     @patch("libdyson_rest.async_client.httpx.AsyncClient.get")
     @pytest.mark.asyncio
+    async def test_v2_geometry_response(
+        self, mock_get: AsyncMock, persistent_map_v2: dict[str, Any]
+    ) -> None:
+        mock_response = Mock()
+        mock_response.json.return_value = persistent_map_v2
+        mock_get.return_value = mock_response
+
+        client = AsyncDysonClient(auth_token="tok")
+        try:
+            pm = await client.get_persistent_map(SERIAL, "map-example", api_version=2)
+            assert pm.raw == persistent_map_v2
+            assert pm.raw["dockLocation"]["x"] == 0.5
+            assert (
+                f"/v2/app/{SERIAL}/persistent-maps/map-example"
+                in mock_get.call_args.args[0]
+            )
+        finally:
+            await client.close()
+
+    @patch("libdyson_rest.async_client.httpx.AsyncClient.get")
+    @pytest.mark.asyncio
     async def test_success_returns_persistent_map(self, mock_get: AsyncMock) -> None:
         mock_response = Mock()
         mock_response.raise_for_status.return_value = None
@@ -789,10 +832,13 @@ class TestAsyncGetPersistentMap:
         mock_get.return_value = mock_response
 
         client = AsyncDysonClient(auth_token="tok")
-        await client.get_persistent_map(SERIAL, MAP_ID, api_version=1)
+        pm = await client.get_persistent_map(SERIAL, MAP_ID, api_version=1)
 
         url = mock_get.call_args.args[0]
         assert f"/v1/app/{SERIAL}/persistent-maps/{MAP_ID}" in url
+        assert pm.raw == PERSISTENT_MAP_ITEM
+        assert pm.display_orientation == 90
+        assert pm.presentation_map_data == "base64=="
         await client.close()
 
 
